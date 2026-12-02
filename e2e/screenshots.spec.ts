@@ -33,4 +33,22 @@ test('screenshots', async ({ page }) => {
   await page.screenshot({ path: `${out}/1-library.png` });
   await page.getByRole('button', { name: 'PDF tools' }).click();
   await page.screenshot({ path: `${out}/6-tools.png` });
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  await page.getByRole('button', { name: 'Backup & settings' }).click();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${out}/7-settings.png` });
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  await page.getByRole('button', { name: /^Scan \d/ }).first().click();
+  await page.getByRole('button', { name: 'Select' }).click();
+  await page.getByRole('button', { name: 'Page 2' }).click();
+  await page.screenshot({ path: `${out}/8-select.png` });
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  await page.getByRole('button', { name: 'Scan', exact: true }).click();
+  await page.getByRole('button', { name: 'Take photo' }).waitFor();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${out}/9-camera.png` });
 });

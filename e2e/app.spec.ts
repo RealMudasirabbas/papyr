@@ -93,14 +93,22 @@ test('sign a page: draw a signature, place it, save', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Use this signature' })).toHaveCount(1);
 });
 
-test('camera: take a picture with the (fake) camera and finish the document', async ({ page }) => {
+test('camera: auto mode keeps scanning; manual mode opens the crop screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Scan', exact: true }).click();
   const shutter = page.getByRole('button', { name: 'Take photo' });
   await expect(shutter).toBeEnabled({ timeout: 30_000 });
+  // auto-capture is on: pages stack up without leaving the camera
+  await expect(page.getByRole('button', { name: 'Auto-capture' })).toHaveAttribute('aria-pressed', 'true');
   await shutter.click();
-  await expect(page.getByRole('slider')).toHaveCount(4, { timeout: 60_000 }); // crop screen
+  await expect(page.getByRole('button', { name: 'Done, 1 pages' })).toBeVisible({ timeout: 60_000 });
+  await shutter.click();
+  await expect(page.getByRole('button', { name: 'Done, 2 pages' })).toBeVisible({ timeout: 60_000 });
+  // manual mode: each photo goes to the crop screen
+  await page.getByRole('button', { name: 'Auto-capture' }).click();
+  await shutter.click();
+  await expect(page.getByRole('slider')).toHaveCount(4, { timeout: 60_000 });
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page.getByText(/^1 page/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(/^3 pages/)).toBeVisible({ timeout: 30_000 });
   // Back from the document goes to the library, not the camera
   await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('button', { name: 'Scan', exact: true })).toBeVisible();
@@ -194,6 +202,121 @@ test('compress a scanned PDF: smaller file, same pages', async ({ page }) => {
   const small = await downloadedPdf(page, () => page.getByRole('button', { name: 'Save', exact: true }).click());
   expect(small.bytes.length).toBeLessThan(big.bytes.length);
   expect((await PDFDocument.load(small.bytes)).getPageCount()).toBe(2);
+});
+
+test('backup and restore: a deleted document comes back, with its pages', async ({ page }) => {
+  await pick(page, () => page.getByRole('button', { name: 'Import' }).click(), [
+    { name: 'a.png', mimeType: 'image/png', buffer: await documentPhoto() },
+    { name: 'b.png', mimeType: 'image/png', buffer: await documentPhoto() },
+  ]);
+  await expect(page.getByText(/^2 pages/)).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Rename' }).click({ trial: true });
+  page.once('dialog', (d) => d.accept('Tax papers'));
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await expect(page.locator('.topbar-title')).toHaveText('Tax papers');
+  await page.getByRole('button', { name: 'Back' }).click();
+
+  await page.getByRole('button', { name: 'Backup & settings' }).click();
+  const backup = await downloadedPdf(page, () => page.getByRole('button', { name: 'Back up everything' }).click());
+  expect(backup.name).toMatch(/^Scanly backup \d{4}-\d{2}-\d{2}\.scanly$/);
+  expect(backup.bytes.subarray(0, 10).toString()).toBe('SCANLYBK1\n');
+  await expect(page.getByText(/Last backup:/)).toBeVisible();
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  // lose the document…
+  page.on('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'More for Tax papers' }).click();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('No documents yet.')).toBeVisible();
+  // …and get it back
+  await page.getByRole('button', { name: 'Backup & settings' }).click();
+  await pick(page, () => page.getByRole('button', { name: 'Restore a backup' }).click(), [
+    { name: backup.name, mimeType: 'application/octet-stream', buffer: backup.bytes },
+  ]);
+  await expect(page.getByText(/Restored: 1 document added/)).toBeVisible();
+  await page.getByRole('button', { name: /^Tax papers/ }).click();
+  await expect(page.getByText(/^2 pages/)).toBeVisible();
+  // restoring the same file again adds nothing twice
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: 'Backup & settings' }).click();
+  await pick(page, () => page.getByRole('button', { name: 'Restore a backup' }).click(), [
+    { name: backup.name, mimeType: 'application/octet-stream', buffer: backup.bytes },
+  ]);
+  await expect(page.getByText(/already up to date/)).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Tax papers/ })).toHaveCount(1);
+});
+
+test('search finds a document by the words on its pages (read automatically after scanning)', async ({ page }) => {
+  test.slow();
+  await page.getByRole('button', { name: 'Backup & settings' }).click();
+  await page.getByLabel(/Read text automatically after scanning/).check();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await pick(page, () => page.getByRole('button', { name: 'Import' }).click(), [{ name: 'invoice.png', mimeType: 'image/png', buffer: await textPhoto(page) }]);
+  await expect(page.getByText(/^1 page/)).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Back' }).click();
+  const search = page.getByRole('textbox', { name: 'Search documents' });
+  await search.fill('total amount');
+  // the text is read in the background; the result appears once it's done
+  await expect(page.locator('.snippet')).toContainText('Total amount: 1250', { timeout: 180_000 });
+  await search.fill('zebra crossing');
+  await expect(page.getByText('Nothing matches "zebra crossing".')).toBeVisible();
+});
+
+test('select several pages to delete; drag a page to a new place', async ({ page }) => {
+  const photo = await documentPhoto();
+  await pick(page, () => page.getByRole('button', { name: 'Import' }).click(), [1, 2, 3, 4].map((i) => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: photo })));
+  await expect(page.getByText(/^4 pages/)).toBeVisible({ timeout: 60_000 });
+  // each page's permanent id, in the order shown
+  const srcs = () => page.locator('.pagecell[data-page]').evaluateAll((cells) => cells.map((c) => (c as HTMLElement).dataset.page));
+  const before = await srcs();
+
+  // drag page 1 onto page 3's place
+  await page.getByRole('button', { name: 'Reorder' }).click();
+  const from = (await page.getByRole('button', { name: 'Page 1' }).boundingBox())!;
+  const to = (await page.getByRole('button', { name: 'Page 3' }).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(srcs).toEqual([before[1], before[2], before[0], before[3]]);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await page.reload(); // the new order was saved
+  await expect.poll(srcs).toEqual([before[1], before[2], before[0], before[3]]);
+
+  // hold a page to start selecting, tap another, delete both
+  const p2 = (await page.getByRole('button', { name: 'Page 2' }).boundingBox())!;
+  await page.mouse.move(p2.x + 30, p2.y + 30);
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
+  await expect(page.getByText('1 selected')).toBeVisible();
+  await page.getByRole('button', { name: 'Page 4' }).click();
+  await expect(page.getByText('2 selected')).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page.getByText(/^2 pages/)).toBeVisible();
+  await expect.poll(srcs).toEqual([before[1], before[0]]);
+});
+
+test('share to Scanly: files shared from another app become a document', async ({ page }) => {
+  // wait for the service worker to take control (it handles the Share menu)
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  // what Android does when you pick Scanly in the Share menu: POST the files to ./share-target
+  const photo = (await documentPhoto()).toString('base64');
+  const status = await page.evaluate(async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const fd = new FormData();
+    fd.append('files', new File([bytes], 'from-whatsapp.png', { type: 'image/png' }));
+    const res = await fetch(new URL('share-target', location.href), { method: 'POST', body: fd });
+    return { redirected: res.redirected, url: res.url };
+  }, photo);
+  expect(status.redirected).toBe(true);
+  expect(status.url).toContain('?share=1');
+  await page.goto('/?share=1');
+  await expect(page.getByText(/^1 page/)).toBeVisible({ timeout: 60_000 });
+  expect(page.url()).not.toContain('share=1');
 });
 
 test('sign an existing PDF: it opens as a document', async ({ page }) => {
