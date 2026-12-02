@@ -4,8 +4,11 @@ import type { Quad } from '../lib/geometry';
 import { blobUrl, makeCanvas } from '../lib/image';
 import { loadCv } from '../lib/loadCv';
 import { addPage, createDoc, getDoc, getPage } from '../lib/db';
+import { getSettings, setSettings } from '../lib/settings';
+import { SteadyTracker, type Phase } from '../lib/stability';
 import type { Nav } from '../router';
 import { importFiles, pageFromPhoto } from '../scan';
+import { afterScan } from '../ocrQueue';
 import { Icon, pickFiles, useUi } from '../ui';
 
 /** Where the video is drawn inside its box (object-fit: contain). */
@@ -14,32 +17,46 @@ function fitRect(boxW: number, boxH: number, vw: number, vh: number) {
   return { s, ox: (boxW - vw * s) / 2, oy: (boxH - vh * s) / 2 };
 }
 
-export function Camera({ nav, docId }: { nav: Nav; docId?: string }) {
+const HINTS: Record<Phase['state'], string> = {
+  searching: 'Point at a document on a contrasting surface',
+  holding: 'Hold steady…',
+  capture: 'Capturing…',
+  waiting: 'Got it! Put the next page down',
+};
+
+export function Camera({ nav, docId: startDocId }: { nav: Nav; docId?: string }) {
   const ui = useUi();
   const video = useRef<HTMLVideoElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const cvRef = useRef<Cv | null>(null);
   const lastQuad = useRef<Quad | null>(null);
+  const docRef = useRef<string | undefined>(startDocId);
+  const busy = useRef(false);
+  const tracker = useRef(new SteadyTracker());
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [torch, setTorch] = useState<boolean | null>(null); // null = not supported
   const [count, setCount] = useState(0);
   const [thumb, setThumb] = useState<string | null>(null);
-  const [found, setFound] = useState(false);
+  const [auto, setAuto] = useState(getSettings().autoCapture);
+  const [phase, setPhase] = useState<Phase>({ state: 'searching' });
+  const [flash, setFlash] = useState(0);
+  const autoRef = useRef(auto);
+  autoRef.current = auto;
 
   // pages already in this document (when adding to an existing one)
   useEffect(() => {
     (async () => {
-      if (!docId) return;
-      const d = await getDoc(docId);
+      if (!startDocId) return;
+      const d = await getDoc(startDocId);
       if (!d) return;
       setCount(d.pageIds.length);
       const last = d.pageIds.at(-1);
       const p = last && (await getPage(last));
       if (p) setThumb(blobUrl(p.thumb));
     })();
-  }, [docId]);
+  }, [startDocId]);
 
   // camera on/off
   useEffect(() => {
@@ -81,7 +98,54 @@ export function Camera({ nav, docId }: { nav: Nav; docId?: string }) {
     };
   }, []);
 
-  // live page outline, a few times per second
+  const ensureDoc = async () => {
+    if (!docRef.current) {
+      docRef.current = (await createDoc()).id;
+      // the address now points at this document (Back from it returns here, not a fresh scan)
+      nav.go({ name: 'camera', docId: docRef.current }, { replace: true });
+    }
+    return docRef.current;
+  };
+
+  /** Take the photo. `stay`: keep scanning (auto mode) instead of opening the crop screen. */
+  const capture = async (stay: boolean) => {
+    const v = video.current;
+    if (!v?.videoWidth || busy.current) return;
+    busy.current = true;
+    const frame = makeCanvas(v.videoWidth, v.videoHeight);
+    frame.getContext('2d')!.drawImage(v, 0, 0);
+    const quad = lastQuad.current;
+    tracker.current.reset(quad);
+    setFlash((f) => f + 1);
+    navigator.vibrate?.(40);
+    try {
+      const make = async () => {
+        const cv = await loadCv();
+        const id = await ensureDoc();
+        // the live outline is a good starting point; the crop screen lets you adjust it
+        const page = await pageFromPhoto(cv, id, frame, undefined, quad ?? undefined);
+        await addPage(id, page);
+        afterScan([page.id]);
+        return { id, page };
+      };
+      if (stay) {
+        const { id, page } = await make(); // no overlay: keep the camera live
+        setCount((await getDoc(id))?.pageIds.length ?? 0); // the real count, not a guess
+        setThumb(blobUrl(page.thumb));
+      } else {
+        const r = await ui.run('Scanning…', make);
+        if (r) nav.go({ name: 'crop', docId: r.id, pageId: r.page.id, fromCamera: true });
+      }
+    } catch (e) {
+      ui.toast((e as Error).message || 'Could not save the photo', 'error');
+    } finally {
+      busy.current = false;
+    }
+  };
+  const captureRef = useRef(capture);
+  captureRef.current = capture;
+
+  // live page outline + auto-capture, a few times per second
   useEffect(() => {
     if (!ready) return;
     let timer = 0;
@@ -99,8 +163,10 @@ export function Camera({ nav, docId }: { nav: Nav; docId?: string }) {
         const q = detectDocument(cv, mat);
         mat.delete();
         lastQuad.current = q ? (q.map((p) => ({ x: p.x / s, y: p.y / s })) as Quad) : null;
-        setFound(!!q);
-        // draw
+        const ph = tracker.current.update(q, small.width, small.height, performance.now());
+        setPhase(ph);
+        if (autoRef.current && ph.state === 'capture' && !busy.current) captureRef.current(true);
+        // draw the outline
         const box = ov.getBoundingClientRect();
         ov.width = box.width * devicePixelRatio;
         ov.height = box.height * devicePixelRatio;
@@ -111,39 +177,19 @@ export function Camera({ nav, docId }: { nav: Nav; docId?: string }) {
           ctx.beginPath();
           q.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, f.ox + p.x * f.s, f.oy + p.y * f.s));
           ctx.closePath();
-          ctx.fillStyle = 'rgba(47, 207, 149, 0.18)';
+          const steady = ph.state === 'holding' && ph.progress > 0.3;
+          ctx.fillStyle = steady ? 'rgba(47, 207, 149, 0.28)' : 'rgba(47, 207, 149, 0.14)';
           ctx.fill();
           ctx.lineWidth = 3 * devicePixelRatio;
           ctx.strokeStyle = '#2fcf95';
           ctx.stroke();
         }
       }
-      timer = window.setTimeout(tick, 300);
+      timer = window.setTimeout(tick, 220);
     };
     tick();
     return () => clearTimeout(timer);
   }, [ready]);
-
-  const ensureDoc = async () => docId ?? (await createDoc()).id;
-
-  const capture = async () => {
-    const v = video.current;
-    if (!v?.videoWidth) return;
-    const frame = makeCanvas(v.videoWidth, v.videoHeight);
-    frame.getContext('2d')!.drawImage(v, 0, 0);
-    const result = await ui.run('Scanning…', async () => {
-      const cv = await loadCv();
-      const id = await ensureDoc();
-      // the live outline is a good starting point; the crop screen lets you adjust it
-      const page = await pageFromPhoto(cv, id, frame, undefined, lastQuad.current ?? undefined);
-      await addPage(id, page);
-      return { id, page };
-    });
-    if (!result) return;
-    // keep later camera visits in the same document
-    if (!docId) nav.go({ name: 'camera', docId: result.id }, { replace: true });
-    nav.go({ name: 'crop', docId: result.id, pageId: result.page.id, fromCamera: true });
-  };
 
   const toggleTorch = async () => {
     const track = stream.current?.getVideoTracks()[0];
@@ -155,30 +201,43 @@ export function Camera({ nav, docId }: { nav: Nav; docId?: string }) {
       setTorch(null);
     }
   };
+  const toggleAuto = () => {
+    setAuto(!auto);
+    setSettings({ autoCapture: !auto });
+    tracker.current.reset();
+    ui.toast(!auto ? 'Auto-capture on: hold the page steady' : 'Auto-capture off: tap the button to take each photo');
+  };
 
   const fromFiles = async (capture?: 'environment') => {
     const files = await pickFiles('image/*', !capture, capture);
     if (!files.length) return;
-    const doc = await ui.run('Scanning…', (step) => importFiles(files, docId, step));
+    const doc = await ui.run('Scanning…', (step) => importFiles(files, docRef.current, step));
     if (doc) nav.go({ name: 'doc', docId: doc.id }, { replace: true });
   };
 
-  const finish = () => (docId ? nav.go({ name: 'doc', docId }, { replace: true }) : nav.back());
+  const finish = () => (docRef.current ? nav.go({ name: 'doc', docId: docRef.current }, { replace: true }) : nav.back());
+  const progress = auto && phase.state === 'holding' ? phase.progress : 0;
 
   return (
     <div className="camera">
       <div className="camera-stage">
         <video ref={video} playsInline muted />
         <canvas ref={overlay} />
+        {flash > 0 && <div key={flash} className="flash" />}
         <div className="camera-top">
           <button className="icon-btn" onClick={nav.back} aria-label="Close camera">
             <Icon name="close" />
           </button>
-          {torch !== null && (
-            <button className={`icon-btn ${torch ? 'on' : ''}`} onClick={toggleTorch} aria-label="Flash">
-              <Icon name="flash" />
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button className={`auto-btn ${auto ? 'on' : ''}`} onClick={toggleAuto} aria-pressed={auto} aria-label="Auto-capture">
+              AUTO
             </button>
-          )}
+            {torch !== null && (
+              <button className={`icon-btn ${torch ? 'on' : ''}`} onClick={toggleTorch} aria-label="Flash">
+                <Icon name="flash" />
+              </button>
+            )}
+          </div>
         </div>
         {error ? (
           <div className="camera-error">
@@ -191,7 +250,11 @@ export function Camera({ nav, docId }: { nav: Nav; docId?: string }) {
             </button>
           </div>
         ) : (
-          ready && <div className="camera-hint">{found ? 'Page found: hold steady and tap the button' : 'Point at a document on a contrasting surface'}</div>
+          ready && (
+            <div className="camera-hint" role="status">
+              {auto ? HINTS[phase.state] : phase.state === 'searching' ? HINTS.searching : 'Page found: tap the button'}
+            </div>
+          )
         )}
       </div>
       <div className="camera-bar">
@@ -201,7 +264,13 @@ export function Camera({ nav, docId }: { nav: Nav; docId?: string }) {
             Import
           </button>
         </div>
-        <button className="shutter" onClick={capture} disabled={!ready} aria-label="Take photo" />
+        <button
+          className="shutter"
+          style={{ '--p': progress } as React.CSSProperties}
+          onClick={() => capture(auto)}
+          disabled={!ready}
+          aria-label="Take photo"
+        />
         <div className="camera-side">
           {count > 0 ? (
             <button onClick={finish} aria-label={`Done, ${count} pages`}>
