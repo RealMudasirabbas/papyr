@@ -5,6 +5,8 @@ import { blobToCanvas, canvasToBlob, downscale, processPage, type Rotation } fro
 import { loadCv } from './lib/loadCv';
 import { renderPages } from './lib/pdfread';
 import { renderWithAnnotations, type Annotation } from './lib/annotate';
+import { rotateAnnotations } from './lib/annotateGeom';
+import { afterScan } from './ocrQueue';
 import { addPage, createDoc, getDoc, newId, savePage, type Doc, type Page } from './lib/db';
 
 const ORIGINAL_MAX = 3500; // photos are kept at most this big (plenty for A4 at 300 dpi)
@@ -44,6 +46,11 @@ function downscaleTo(c: HTMLCanvasElement, max: number) {
 export async function reprocess(page: Page, changes: Partial<Pick<Page, 'quad' | 'rotation' | 'filter'>>): Promise<Page> {
   const cv = await loadCv();
   const next = { ...page, ...changes };
+  // signatures, notes and highlights move with the paper when it's turned
+  if (changes.rotation !== undefined && changes.rotation !== page.rotation && page.annotations.length) {
+    const steps = ((changes.rotation - page.rotation) / 90 + 4) % 4;
+    next.annotations = rotateAnnotations(page.annotations, steps, page.pw, page.ph);
+  }
   const original = await blobToCanvas(page.original, ORIGINAL_MAX);
   const r = await processPage(cv, original, next.quad, next.rotation as Rotation, next.filter);
   const imageChanged = 'quad' in changes || 'rotation' in changes;
@@ -58,6 +65,7 @@ export async function reprocess(page: Page, changes: Partial<Pick<Page, 'quad' |
   };
   if (done.annotations.length) done.thumb = await thumbWithAnnotations(done.processed, done.annotations);
   await savePage(done);
+  if (!done.ocr) afterScan([done.id]); // keep it searchable
   return done;
 }
 
@@ -101,18 +109,26 @@ export async function importFiles(files: File[], docId: string | undefined, step
     const firstPdf = pdfs[0]?.name.replace(/\.pdf$/i, '');
     doc = await createDoc(!images.length && pdfs.length === 1 ? firstPdf : undefined);
   }
+  const added: string[] = [];
   if (images.length) {
     step('Starting the scanner…');
     const cv = await loadCv();
     for (const [i, f] of images.entries()) {
       step(`Scanning photo ${i + 1} of ${images.length}…`);
-      doc = await addPage(doc.id, await pageFromPhoto(cv, doc.id, f));
+      const page = await pageFromPhoto(cv, doc.id, f);
+      doc = await addPage(doc.id, page);
+      added.push(page.id);
     }
   }
   for (const f of pdfs) {
     const bytes = new Uint8Array(await f.arrayBuffer());
     const pages = await renderPages(bytes, 150, (d, t) => step(`Opening ${f.name}: page ${d} of ${t}…`));
-    for (const p of pages) doc = await addPage(doc.id, await pageFromRendered(doc.id, p.canvas));
+    for (const p of pages) {
+      const page = await pageFromRendered(doc.id, p.canvas);
+      doc = await addPage(doc.id, page);
+      added.push(page.id);
+    }
   }
+  afterScan(added);
   return doc;
 }

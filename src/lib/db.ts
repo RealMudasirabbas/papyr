@@ -106,6 +106,17 @@ export async function deletePage(docId: string, pageId: string): Promise<Doc> {
   return next;
 }
 
+export async function deletePages(docId: string, pageIds: string[]): Promise<Doc> {
+  const d = await db();
+  const tx = d.transaction(['docs', 'pages'], 'readwrite');
+  const doc = (await tx.objectStore('docs').get(docId))!;
+  for (const id of pageIds) await tx.objectStore('pages').delete(id);
+  const next = { ...doc, pageIds: doc.pageIds.filter((p) => !pageIds.includes(p)), updatedAt: Date.now() };
+  await tx.objectStore('docs').put(next);
+  await tx.done;
+  return next;
+}
+
 export async function deleteDoc(id: string): Promise<void> {
   const d = await db();
   const tx = d.transaction(['docs', 'pages'], 'readwrite');
@@ -118,6 +129,71 @@ export async function deleteDoc(id: string): Promise<void> {
 export const listSignatures = async () => (await (await db()).getAll('signatures')).sort((a, b) => b.createdAt - a.createdAt);
 export const saveSignature = async (s: Signature) => (await db()).put('signatures', s);
 export const deleteSignature = async (id: string) => (await db()).delete('signatures', id);
+
+// ---- text search ----
+
+/** For each document: all the text read from its pages, and how many pages haven't been read yet. */
+export async function getDocTexts(): Promise<Map<string, { text: string; unread: string[] }>> {
+  const d = await db();
+  const out = new Map<string, { text: string; unread: string[] }>();
+  let cursor = await d.transaction('pages').store.openCursor();
+  while (cursor) {
+    const p = cursor.value;
+    const e = out.get(p.docId) ?? { text: '', unread: [] };
+    if (p.ocr) e.text += p.ocr.text + '\n';
+    else e.unread.push(p.id);
+    out.set(p.docId, e);
+    cursor = await cursor.continue();
+  }
+  return out;
+}
+
+// ---- backup / restore ----
+
+/** Everything, for a backup file. */
+export async function exportAll(): Promise<{ docs: Doc[]; pages: Page[]; signatures: Signature[] }> {
+  const d = await db();
+  return { docs: await d.getAll('docs'), pages: await d.getAll('pages'), signatures: await d.getAll('signatures') };
+}
+
+export type RestoreResult = { added: number; updated: number; skipped: number; signatures: number };
+
+/**
+ * Merge a backup into this device: new documents are added, documents that exist here are
+ * replaced only if the backup's copy is newer, nothing is duplicated.
+ */
+export async function importAll(data: { docs: Doc[]; pages: Page[]; signatures: Signature[] }): Promise<RestoreResult> {
+  const d = await db();
+  const result: RestoreResult = { added: 0, updated: 0, skipped: 0, signatures: 0 };
+  const pagesById = new Map(data.pages.map((p) => [p.id, p]));
+  for (const doc of data.docs) {
+    const tx = d.transaction(['docs', 'pages'], 'readwrite');
+    const existing = await tx.objectStore('docs').get(doc.id);
+    if (existing && existing.updatedAt >= doc.updatedAt) {
+      result.skipped++;
+      await tx.done;
+      continue;
+    }
+    if (existing) for (const id of existing.pageIds) if (!doc.pageIds.includes(id)) await tx.objectStore('pages').delete(id);
+    const pageIds: string[] = [];
+    for (const id of doc.pageIds) {
+      const p = pagesById.get(id);
+      if (!p) continue; // a page missing from the backup is left out, not fatal
+      await tx.objectStore('pages').put({ ...p, annotations: p.annotations ?? [] });
+      pageIds.push(id);
+    }
+    await tx.objectStore('docs').put({ ...doc, pageIds });
+    await tx.done;
+    if (existing) result.updated++;
+    else result.added++;
+  }
+  for (const s of data.signatures) {
+    if (await d.get('signatures', s.id)) continue;
+    await d.put('signatures', s);
+    result.signatures++;
+  }
+  return result;
+}
 
 /** Ask the browser not to clear our storage when space runs low (needed on phones). */
 export async function requestPersistentStorage(): Promise<void> {
