@@ -9,6 +9,10 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      // our own service worker (src/sw.ts): offline caching + receiving shared files
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Scanly – document scanner',
@@ -24,23 +28,18 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // shows Scanly in other apps' Share menu (Android) for photos and PDFs
+        share_target: {
+          action: 'share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: { files: [{ name: 'files', accept: ['image/*', 'application/pdf', '.pdf'] }] },
+        },
       },
-      workbox: {
-        // the app plus the ~10 MB image engine, so scanning works offline
+      injectManifest: {
+        // the app plus the ~13 MB image engine, so scanning works offline
         globPatterns: ['**/*.{js,mjs,css,html,svg,png,wasm}'],
         maximumFileSizeToCacheInBytes: 16 * 1024 * 1024,
-        runtimeCaching: [
-          {
-            // the text-recognition engine and language files, cached after first use
-            urlPattern: /^https:\/\/cdn\.jsdelivr\.net\//i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'ocr-engine',
-              expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 365 },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-        ],
       },
     }),
   ],

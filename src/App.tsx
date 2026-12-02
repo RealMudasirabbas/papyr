@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { useRouter } from './router';
-import { UiProvider } from './ui';
+import { UiProvider, useUi } from './ui';
+import { openedByShare, takeSharedFiles } from './shareInbox';
+import { importFiles } from './scan';
 import { requestPersistentStorage } from './lib/db';
 import { Library } from './screens/Library';
 import { Camera } from './screens/Camera';
@@ -12,12 +14,23 @@ import { Tools } from './screens/Tools';
 
 function Screens() {
   const [route, nav] = useRouter();
+  const ui = useUi();
   useEffect(() => {
     requestPersistentStorage();
+    // opened from another app's Share menu: turn the shared photos/PDFs into a document
+    if (openedByShare()) {
+      (async () => {
+        const files = await takeSharedFiles();
+        if (!files.length) return;
+        const doc = await ui.run('Adding the shared files…', (step) => importFiles(files, undefined, step));
+        if (doc) nav.go({ name: 'doc', docId: doc.id });
+      })();
+    }
   }, []);
   switch (route.name) {
     case 'camera':
-      return <Camera key={route.docId ?? 'new'} nav={nav} docId={route.docId} />;
+      // one camera screen for the whole scanning session (it keeps running while pages are added)
+      return <Camera key="camera" nav={nav} docId={route.docId} />;
     case 'crop':
       return <Crop key={route.pageId} nav={nav} docId={route.docId} pageId={route.pageId} fromCamera={route.fromCamera} />;
     case 'doc':
