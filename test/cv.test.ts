@@ -108,6 +108,28 @@ describe('straightening and filters', () => {
     for (const m of [img, page, out]) m.delete();
   });
 
+  it('a sharp shadow edge leaves no gray band on the paper', () => {
+    const truth: Quad = [{ x: 60, y: 60 }, { x: 740, y: 60 }, { x: 740, y: 740 }, { x: 60, y: 740 }];
+    const img = fakePhoto(cv, 800, 800, truth, { shadow: true });
+    const page = warpQuad(cv, img, truth);
+    const out = applyFilter(cv, page, 'magic');
+    // walk across the page in the blank top margin, through the shadow's edge
+    let darkest = 255;
+    const y = 12;
+    for (let x = 5; x < out.cols - 5; x++) darkest = Math.min(darkest, out.ucharPtr(y, x)[0]);
+    expect(darkest, 'paper stays white right across the shadow edge').toBeGreaterThan(215);
+    // ...while the text stays dark, in the lit part and in the shadow
+    const inkNear = (fx: number, line: number) => {
+      const yy = Math.round((out.rows * line) / 14);
+      let min = 255;
+      for (let dy = -4; dy <= 4; dy++) min = Math.min(min, out.ucharPtr(yy + dy, Math.round(out.cols * fx))[0]);
+      return min;
+    };
+    expect(inkNear(0.3, 1), 'text in the light').toBeLessThan(110);
+    expect(inkNear(0.7, 1), 'text in the shadow').toBeLessThan(110);
+    for (const m of [img, page, out]) m.delete();
+  });
+
   it('rotates', () => {
     const m = new cv.Mat(10, 20, cv.CV_8UC4);
     const r = rotateMat(cv, m, 90);

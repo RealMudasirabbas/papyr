@@ -134,16 +134,21 @@ export function warpQuad(cv: Cv, src: Mat, q: Quad, maxSide = 3000): Mat {
 }
 
 /**
- * Remove shadows and uneven lighting from one channel: estimate the paper background (by
- * erasing the ink with a dilate + median blur, on a small copy for speed) and divide it out.
+ * Remove shadows and uneven lighting from one channel: estimate the paper background and
+ * divide it out. The background is found with a morphological "closing", which erases thin
+ * dark things (the ink) but keeps large edges sharp, so a sharp shadow edge doesn't turn into
+ * a gray band, as it would with a blur. Done on a half-size copy for speed.
  */
 function flattenChannel(cv: Cv, ch: Mat, out: Mat) {
   scoped((t) => {
-    const f = 4;
+    const f = 2;
     const small = t(new cv.Mat());
     cv.resize(ch, small, new cv.Size(Math.max(1, Math.round(ch.cols / f)), Math.max(1, Math.round(ch.rows / f))), 0, 0, cv.INTER_AREA);
-    cv.dilate(small, small, t(cv.Mat.ones(5, 5, cv.CV_8U)));
-    cv.medianBlur(small, small, 15);
+    // wider than any pen stroke or letter line, relative to the page size
+    const k = Math.min(31, Math.max(9, Math.round(Math.max(small.cols, small.rows) / 90) | 1));
+    const kernel = t(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(k, k)));
+    cv.morphologyEx(small, small, cv.MORPH_CLOSE, kernel);
+    cv.GaussianBlur(small, small, new cv.Size(3, 3), 0);
     const bg = t(new cv.Mat());
     cv.resize(small, bg, new cv.Size(ch.cols, ch.rows), 0, 0, cv.INTER_LINEAR);
     // result = ch / bg * 255  (paper becomes white, ink keeps its darkness relative to the paper)
