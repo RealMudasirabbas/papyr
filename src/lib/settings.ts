@@ -6,7 +6,7 @@ type Settings = {
   lastBackup: number | null;
 };
 const DEFAULTS: Settings = { autoOcr: false, ocrLang: 'eng', autoCapture: true, lastBackup: null };
-const KEY = 'scanly:settings';
+const KEY = 'scanly:settings'; // original app name, kept so settings survive the rename to Papyr
 
 export function getSettings(): Settings {
   try {

@@ -19,7 +19,7 @@ export function SettingsSheet({ onClose, onRestored }: { onClose: () => void; on
   const backup = async () => {
     const file = await ui.run('Preparing the backup…', async () => packBackup(await exportAll()));
     if (!file) return;
-    await shareFiles([{ name: backupFileName(), blob: file }], 'Scanly backup');
+    await shareFiles([{ name: backupFileName(), blob: file }], 'Papyr backup');
     update({ lastBackup: Date.now() });
     ui.toast(`Backup saved (${fmtSize(file.size)}). Keep it somewhere safe, like Google Drive or D:`);
   };
@@ -51,7 +51,7 @@ export function SettingsSheet({ onClose, onRestored }: { onClose: () => void; on
           Your scans live only in this browser on this device. A backup file keeps them safe and moves them to another phone or PC.
           {' '}
           {s.lastBackup ? `Last backup: ${fmtDate(s.lastBackup)}.` : 'No backup yet.'}
-          {used != null && ` Scanly uses ${fmtSize(used)} here.`}
+          {used != null && ` Papyr uses ${fmtSize(used)} here.`}
         </p>
         <div className="btn-row">
           <button className="btn primary" onClick={backup}>

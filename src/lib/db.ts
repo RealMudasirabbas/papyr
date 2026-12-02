@@ -35,6 +35,7 @@ interface Schema extends DBSchema {
 
 let dbp: Promise<IDBPDatabase<Schema>> | null = null;
 const db = () =>
+  // 'scanly' is the app's original name: kept so scans saved before the rename to Papyr stay
   (dbp ??= openDB<Schema>('scanly', 1, {
     upgrade(d) {
       d.createObjectStore('docs', { keyPath: 'id' }).createIndex('updatedAt', 'updatedAt');

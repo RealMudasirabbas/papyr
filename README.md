@@ -1,4 +1,8 @@
-# Scanly: a free document scanner for phone and PC
+# Papyr: a free document scanner for phone and PC
+
+<img src="public/icon-192.png" width="88" align="right" alt="Papyr icon" />
+
+**Use it: [realmudasirabbas.github.io/papyr](https://realmudasirabbas.github.io/papyr/)**
 
 Scan documents with your phone camera, get clean PDFs, copy text out of them, sign them, and use everyday PDF tools. **Everything runs on your device: your documents are never uploaded.**
 
@@ -16,7 +20,7 @@ It's a Progressive Web App: open it in the browser, then "Add to Home screen" to
 |---|---|
 | **Scan** | Live camera with page outline, flash, multi-page; or import photos |
 | **Auto-capture** | Takes the photo by itself once the page is held steady (about 1 s); never shoots the same page twice; pages stack up without leaving the camera |
-| **Share to Scanly** | On Android, share photos or PDFs from WhatsApp, Gallery or Files straight into Scanly |
+| **Share to Papyr** | On Android, share photos or PDFs from WhatsApp, Gallery or Files straight into Papyr |
 | **Auto crop** | Finds the page edges and straightens the perspective; drag the corners (with a magnifier) to adjust |
 | **Filters** | Enhanced (removes shadows, white paper), Original, Grayscale, Black & white |
 | **Text (OCR)** | Read and copy text from a page; make **searchable PDFs** with an invisible text layer. English, Urdu, Arabic, Hindi, French, German, Spanish |
@@ -25,7 +29,7 @@ It's a Progressive Web App: open it in the browser, then "Add to Home screen" to
 | **PDF tools** | Merge, split (page ranges), compress, password-protect, sign an existing PDF |
 | **Search** | Find documents by name **or by the words on their pages**, with a snippet of the match; text can be read automatically after scanning |
 | **Pages** | Hold to select several pages to rotate or delete; drag pages to reorder |
-| **Backup & restore** | Everything in one `.scanly` file (pages, original photos, text, signatures). Restoring merges without duplicates, so you can move your scans to a new phone or PC |
+| **Backup & restore** | Everything in one `.papyr` file (pages, original photos, text, signatures). Restoring merges without duplicates, so you can move your scans to a new phone or PC |
 
 ## How it works
 - **Finding the page:** OpenCV (WebAssembly) shrinks the photo, finds edges two ways (Canny edges, and Otsu thresholding for light desks), and takes the largest convex four-cornered outline. A perspective transform then flattens it.

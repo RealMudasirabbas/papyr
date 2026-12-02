@@ -1,4 +1,4 @@
-// Backup file format (.scanly): everything in one file, without loading it all into memory.
+// Backup file format (.papyr; older backups used .scanly and still restore): everything in one file, without loading it all into memory.
 //
 //   "SCANLYBK1\n"  (10 bytes)
 //   header length  (4 bytes, little-endian)
@@ -8,7 +8,7 @@
 // Image references are { $blob: [offset, length, type] } relative to the start of the images.
 // Restoring slices the file lazily, so even a large backup opens quickly.
 
-const MAGIC = 'SCANLYBK1\n';
+const MAGIC = 'SCANLYBK1\n'; // from the original name; unchanged so every older backup still restores
 export const BACKUP_VERSION = 1;
 
 export type BackupData = { docs: unknown[]; pages: unknown[]; signatures: unknown[] };
@@ -33,7 +33,7 @@ export function packBackup(data: BackupData, now = Date.now()): Blob {
     return v;
   };
   const header = new TextEncoder().encode(
-    JSON.stringify({ app: 'Scanly', version: BACKUP_VERSION, createdAt: now, ...(encode(data) as BackupData) }),
+    JSON.stringify({ app: 'Papyr', version: BACKUP_VERSION, createdAt: now, ...(encode(data) as BackupData) }),
   );
   const len = new Uint8Array(4);
   new DataView(len.buffer).setUint32(0, header.length, true);
@@ -44,7 +44,7 @@ export function packBackup(data: BackupData, now = Date.now()): Blob {
 export async function unpackBackup(file: Blob): Promise<BackupContents> {
   const head = new Uint8Array(await file.slice(0, MAGIC.length + 4).arrayBuffer());
   if (new TextDecoder().decode(head.slice(0, MAGIC.length)) !== MAGIC) {
-    throw new Error('This is not a Scanly backup file');
+    throw new Error('This is not a Papyr backup file');
   }
   const len = new DataView(head.buffer).getUint32(MAGIC.length, true);
   const start = MAGIC.length + 4;
@@ -55,7 +55,7 @@ export async function unpackBackup(file: Blob): Promise<BackupContents> {
   } catch {
     throw new Error('The backup file is damaged');
   }
-  if (header.version > BACKUP_VERSION) throw new Error('This backup was made by a newer version of Scanly: update the app first');
+  if (header.version > BACKUP_VERSION) throw new Error('This backup was made by a newer version of Papyr: update the app first');
   const base = start + len;
   const decode = (v: unknown): unknown => {
     if (isRef(v)) {
@@ -78,5 +78,5 @@ export async function unpackBackup(file: Blob): Promise<BackupContents> {
 
 export function backupFileName(now = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
-  return `Scanly backup ${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.scanly`;
+  return `Papyr backup ${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.papyr`;
 }

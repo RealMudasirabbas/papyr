@@ -13,12 +13,12 @@ export default defineConfig({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.png', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Scanly – document scanner',
-        short_name: 'Scanly',
+        name: 'Papyr – document scanner',
+        short_name: 'Papyr',
         description: 'Scan documents to PDF, read text, sign and edit PDFs. Everything stays on your device.',
-        theme_color: '#0f9f6e',
+        theme_color: '#17635b',
         background_color: '#f3f5f8',
         display: 'standalone',
         start_url: '.',
@@ -28,7 +28,7 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: 'icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
-        // shows Scanly in other apps' Share menu (Android) for photos and PDFs
+        // shows Papyr in other apps' Share menu (Android) for photos and PDFs
         share_target: {
           action: 'share-target',
           method: 'POST',

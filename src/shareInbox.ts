@@ -1,4 +1,4 @@
-// Picks up files shared into Scanly from other apps (put in the inbox by the service worker).
+// Picks up files shared into Papyr from other apps (put in the inbox by the service worker).
 const INBOX = 'share-inbox';
 
 /** Files waiting in the inbox (and empties it). */

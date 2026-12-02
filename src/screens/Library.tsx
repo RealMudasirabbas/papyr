@@ -76,7 +76,7 @@ export function Library({ nav }: { nav: Nav }) {
 
   return (
     <>
-      <TopBar title="Scanly">
+      <TopBar title="Papyr">
         <button className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Backup & settings">
           <Icon name="more" />
         </button>

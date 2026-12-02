@@ -178,10 +178,10 @@ export function Camera({ nav, docId: startDocId }: { nav: Nav; docId?: string })
           q.forEach((p, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, f.ox + p.x * f.s, f.oy + p.y * f.s));
           ctx.closePath();
           const steady = ph.state === 'holding' && ph.progress > 0.3;
-          ctx.fillStyle = steady ? 'rgba(47, 207, 149, 0.28)' : 'rgba(47, 207, 149, 0.14)';
+          ctx.fillStyle = steady ? 'rgba(110, 231, 200, 0.28)' : 'rgba(110, 231, 200, 0.14)';
           ctx.fill();
           ctx.lineWidth = 3 * devicePixelRatio;
-          ctx.strokeStyle = '#2fcf95';
+          ctx.strokeStyle = '#6ee7c8';
           ctx.stroke();
         }
       }

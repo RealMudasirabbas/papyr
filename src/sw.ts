@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 // Service worker: offline caching, plus receiving files shared from other apps
-// (Android Share menu → Scanly), which arrive as a POST to ./share-target.
+// (Android Share menu → Papyr), which arrive as a POST to ./share-target.
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching';
 import { registerRoute } from 'workbox-routing';
 import { CacheFirst } from 'workbox-strategies';

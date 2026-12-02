@@ -38,7 +38,7 @@ describe('backup files', () => {
   });
 
   it('rejects files that are not backups, and damaged ones', async () => {
-    await expect(unpackBackup(new Blob(['%PDF-1.7 not a backup']))).rejects.toThrow(/not a Scanly backup/);
+    await expect(unpackBackup(new Blob(['%PDF-1.7 not a backup']))).rejects.toThrow(/not a Papyr backup/);
     const good = new Uint8Array(await packBackup(data).arrayBuffer());
     await expect(unpackBackup(new Blob([good.slice(0, 40)]))).rejects.toThrow(/incomplete|damaged/);
     await expect(unpackBackup(new Blob([good.slice(0, good.length - 3)]))).rejects.toThrow(/incomplete|damaged/);
@@ -53,6 +53,6 @@ describe('backup files', () => {
   });
 
   it('names backup files by date', () => {
-    expect(backupFileName(new Date(2026, 11, 2))).toBe('Scanly backup 2026-12-02.scanly');
+    expect(backupFileName(new Date(2026, 11, 2))).toBe('Papyr backup 2026-12-02.papyr');
   });
 });

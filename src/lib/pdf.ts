@@ -75,8 +75,8 @@ function addTextLayer(page: PDFPage, font: PDFFont, words: OcrWord[], toPdf: { s
 /** Build a PDF with one page per image. */
 export async function buildPdf(pages: PdfPageInput[], opts: BuildOptions = {}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.setProducer('Scanly');
-  doc.setCreator('Scanly');
+  doc.setProducer('Papyr');
+  doc.setCreator('Papyr');
   if (opts.title) doc.setTitle(opts.title);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const margin = opts.margin ?? 0;

@@ -160,7 +160,7 @@ async function textPhoto(page: Page): Promise<Buffer> {
     g.font = 'bold 64px Arial';
     g.fillText('INVOICE 2026', 150, 230);
     g.font = '44px Arial';
-    g.fillText('Scanly reads printed text', 150, 380);
+    g.fillText('Papyr reads printed text', 150, 380);
     g.fillText('Total amount: 1250', 150, 470);
     return c.toDataURL('image/png');
   });
@@ -177,7 +177,7 @@ test('text recognition: copy the words from a scanned page', async ({ page }) =>
   await expect(text).toContainText('INVOICE 2026');
   await expect(text).toContainText(/Total amount: 1250/);
   await page.getByRole('button', { name: 'Copy text' }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Scanly reads printed text');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Papyr reads printed text');
 });
 
 test('compress a scanned PDF: smaller file, same pages', async ({ page }) => {
@@ -218,7 +218,7 @@ test('backup and restore: a deleted document comes back, with its pages', async 
 
   await page.getByRole('button', { name: 'Backup & settings' }).click();
   const backup = await downloadedPdf(page, () => page.getByRole('button', { name: 'Back up everything' }).click());
-  expect(backup.name).toMatch(/^Scanly backup \d{4}-\d{2}-\d{2}\.scanly$/);
+  expect(backup.name).toMatch(/^Papyr backup \d{4}-\d{2}-\d{2}\.papyr$/);
   expect(backup.bytes.subarray(0, 10).toString()).toBe('SCANLYBK1\n');
   await expect(page.getByText(/Last backup:/)).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
@@ -298,12 +298,12 @@ test('select several pages to delete; drag a page to a new place', async ({ page
   await expect.poll(srcs).toEqual([before[1], before[0]]);
 });
 
-test('share to Scanly: files shared from another app become a document', async ({ page }) => {
+test('share to Papyr: files shared from another app become a document', async ({ page }) => {
   // wait for the service worker to take control (it handles the Share menu)
   await page.evaluate(() => navigator.serviceWorker.ready);
   if (!(await page.evaluate(() => !!navigator.serviceWorker.controller))) await page.reload();
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
-  // what Android does when you pick Scanly in the Share menu: POST the files to ./share-target
+  // what Android does when you pick Papyr in the Share menu: POST the files to ./share-target
   const photo = (await documentPhoto()).toString('base64');
   const status = await page.evaluate(async (b64) => {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
